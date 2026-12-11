@@ -6,7 +6,7 @@ import { exportPreparedSection, importPreparedSection, SECTION_FILE_LIMIT } from
 import { bindReaderTranslation, prepareReaderWords } from './reader-translation-gesture.js'
 import { createLookupSpeech } from './reader-lookup-speech.js'
 import { speechChunk } from './speech-chunk.js'
-import { initTranslations, setLanguage, translate } from './translations.js?v=biblioteca-1'
+import { initTranslations, setLanguage, translate } from './translations.js?v=lector-1'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -432,11 +432,11 @@ function renderReader() {
     readerLines = []
     closeReaderTranslation()
     container.replaceChildren()
-    const hint = current ? 'Este capítulo de LibriVox no tiene texto sincronizado. Puedes usar Lectura con tus PDF importados.' :
-      'Abre un PDF de tu biblioteca para seguir el texto mientras lo escuchas.'
-    empty.innerHTML = '<h3>' + (current ? 'Texto sincronizado para tus PDF' : 'Elige un PDF para empezar') +
-      '</h3><p>' + hint + '</p><a class="button primary" href="#biblioteca">Ir a mi biblioteca</a> ' +
-      '<button class="button outline" data-action="import">Importar PDF</button>'
+    const hint = current ? 'Puedes escuchar este capítulo. Para seguir el texto, abre un PDF o EPUB de tu biblioteca.' :
+      'Abre un PDF o EPUB para seguir el texto mientras lo escuchas.'
+    empty.innerHTML = '<h2>' + (current ? 'Capítulo sin texto sincronizado' : 'Elige un libro para empezar') +
+      '</h2><p>' + hint + '</p><div class="reader-empty-actions"><a class="button primary" href="#biblioteca">Ir a mi biblioteca</a>' +
+      '<button class="button outline" data-action="import">Importar archivo</button></div>'
     return
   }
   if (readerPart === part) {
@@ -639,8 +639,10 @@ function updatePlayer() {
   $('[data-action="next"]', dock).disabled = current.chapter >= current.book.chapters.length - 1
   $('#now-title').textContent = current.book.title
   $('#now-chapter').textContent = part.title
-  $('#dock-art').className = 'mini-art ' + theme(current.book)
-  $('#dock-art').style.backgroundImage = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(current.book.cover || '') ? 'url("' + current.book.cover + '")' : ''
+  const dockArt = $('#dock-art')
+  const cover = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(current.book.cover || '') ? current.book.cover : ''
+  dockArt.className = 'mini-art ' + theme(current.book) + (cover ? ' has-cover' : '')
+  dockArt.style.backgroundImage = cover ? 'url("' + cover + '")' : ''
   dock.hidden = false
   updateTimeline()
   void updateWakeLock()

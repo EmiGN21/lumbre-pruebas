@@ -1,4 +1,8 @@
 const english = {
+  'Capítulo sin texto sincronizado':'Chapter without synchronized text',
+  'Elige un libro para empezar':'Choose a book to get started',
+  'Puedes escuchar este capítulo. Para seguir el texto, abre un PDF o EPUB de tu biblioteca.':'You can listen to this chapter. To follow along with text, open a PDF or EPUB from your library.',
+  'Abre un PDF o EPUB para seguir el texto mientras lo escuchas.':'Open a PDF or EPUB to follow along as you listen.',
   'Agrega tu primer libro':'Add your first book',
   'PDF, EPUB o audio':'PDF, EPUB, or audio',
   'El navegador no pudo reproducir la pista guardada.':'The browser could not play the saved audio track.',
@@ -65,10 +69,7 @@ const english = {
   'Libros importados eliminados.':'Imported books removed.','No se pudieron eliminar los libros importados.':'Could not remove imported books.',
   'Instala una voz de inglés en tu dispositivo y vuelve a intentarlo.':'Install an English voice on your device and try again.',
   'Instala una voz de español en tu dispositivo y vuelve a intentarlo.':'Install a Spanish voice on your device and try again.',
-  'Texto sincronizado para tus PDF':'Synchronized text for your PDFs','Elige un PDF para empezar':'Choose a PDF to begin',
-  'Abre un PDF de tu biblioteca para seguir el texto mientras lo escuchas.':'Open a PDF in your library to follow the text as you listen.',
-  'Este capítulo de LibriVox no tiene texto sincronizado. Puedes usar Lectura con tus PDF importados.':'This LibriVox chapter has no synchronized text. You can use Reading with your imported PDFs.',
-  'Ir a mi biblioteca':'Go to my library','Importar PDF':'Import PDF',
+  'Ir a mi biblioteca':'Go to my library',
 
 }
 function englishText(value) {

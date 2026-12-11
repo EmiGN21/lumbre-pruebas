@@ -9,9 +9,9 @@
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./assets/app-192.png">
-  <link rel="stylesheet" href="./style.css?v=biblioteca-1">
+  <link rel="stylesheet" href="./style.css?v=lector-1">
   <script type="module" src="./legacy-audio-ui.js"></script>
-  <script type="module" src="./app.js?v=biblioteca-1"></script>
+  <script type="module" src="./app.js?v=lector-1"></script>
 </head>
 <body>
   <a class="skip" href="#main">Ir al contenido</a>
@@ -63,7 +63,7 @@
           <div class="reader-heading"><h1 id="reading-title" tabindex="-1">Lectura</h1><p id="reading-meta"></p></div>
         </header>
         <div id="reader-text" tabindex="0" aria-label="Texto de la sección"></div>
-        <div id="reader-empty" class="empty"></div>
+        <div id="reader-empty"></div>
       </section>
       <section id="settings" hidden aria-labelledby="settings-title">
         <div class="intro"><h1 id="settings-title">Configuración</h1><p>Personaliza tu experiencia de lectura.</p></div>
@@ -96,7 +96,7 @@
     </main>
   </div>
   <section class="dock" aria-label="Reproductor" id="dock" hidden>
-    <button class="dock-book" data-action="details-current"><span id="dock-art" class="mini-art"></span><span><strong id="now-title"></strong><small id="now-chapter"></small></span></button>
+    <button class="dock-book" data-action="details-current"><span id="dock-art" class="mini-art" aria-hidden="true"><span data-icon="file"></span></span><span><strong id="now-title"></strong><small id="now-chapter"></small></span></button>
     <div class="reader-utilities">
       <button class="icon-button" data-action="toggle-translation" aria-label="Traducir al tocar" aria-pressed="false" data-icon="language"></button>
       <button class="icon-button" data-action="reader-options" aria-label="Opciones de lectura" aria-haspopup="dialog" aria-controls="reader-options" data-icon="more"></button>
