@@ -1,12 +1,12 @@
 import { bookLanguage, deviceLanguage } from './book-language.js'
-import { pdfStorage, savePreparedAudio } from './library-store.js?v=25'
-import { localVoiceAvailable, prepareLocalVoice } from './local-voice.js'
+import { pdfStorage } from './library-store.js?v=25'
 import { loadPreparedNarration, preparedNarration } from './prepared-narration.js?v=26'
+import { createAudioTransport } from './native-audio.js'
 import { exportPreparedSection, importPreparedSection, SECTION_FILE_LIMIT } from './section-transfer.js'
 import { bindReaderTranslation, prepareReaderWords } from './reader-translation-gesture.js'
 import { createLookupSpeech } from './reader-lookup-speech.js'
 import { speechChunk } from './speech-chunk.js'
-import { initTranslations, setLanguage, translate } from './translations.js?v=26-translation'
+import { initTranslations, setLanguage, translate } from './translations.js?v=biblioteca-1'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -69,7 +69,7 @@ function save(key, value) {
   }
 }
 
-const audio = $('#audio')
+const audio = createAudioTransport($('#audio'))
 const dock = $('#dock')
 const seek = $('#seek')
 const search = $('#search')
@@ -78,7 +78,6 @@ const importDialog = $('#import-dialog')
 const readerOptions = $('#reader-options')
 const readerOptionsButton = $('[data-action="reader-options"]')
 const narrationButton = $('[data-action="reader-narration"]', readerOptions)
-const preparationButton = $('[data-action="reader-prepare"]', readerOptions)
 const exportSectionButton = $('[data-action="reader-export"]', readerOptions)
 const preparationStatus = $('#reader-preparation-status')
 readerOptions.addEventListener('close', () => {
@@ -102,10 +101,11 @@ let speechPlaying = false
 let selectedFile
 let pendingImportId = ''
 let localAudioUrl
-let preparation
 let voiceLanguage = load('book-language-mode', 'auto')
 const voiceChoices = load('device-voices', {})
 let translating = load('translate-on-tap', false)
+const onlineTranslation = $('#online-translation')
+onlineTranslation.checked = load('online-translation', false)
 let wakeLock
 let requestingWakeLock = false
 let readerPart
@@ -177,7 +177,8 @@ function overall(book) {
 
 function bookCard(book) {
   const percent = overall(book)
-  const meta = book.type === 'pdf' ? (book.format || 'PDF') + ' · ' + book.chapters.length + ' secciones' : book.imported ? 'Audio · ' + readingLength(book.duration) : book.author + ' · ' + readingLength(book.duration)
+  const sections = book.chapters.length + (book.chapters.length === 1 ? ' sección' : ' secciones')
+  const meta = book.type === 'pdf' ? (book.format || 'PDF') + ' · ' + sections : book.imported ? 'Audio · ' + readingLength(book.duration) : book.author + ' · ' + readingLength(book.duration)
   return '<article class="book"><button class="book-link" data-action="details" data-book="' + book.id + '">' + art(book) +
     '<span class="book-name">' + escape(book.title) + '</span><span class="book-meta">' + escape(meta) + '</span></button>' +
     '<button class="card-play" data-action="play-book" data-book="' + book.id + '" aria-label="' + escape(playLabel(book) + ' ' + book.title) + '">' + icon('play') + '</button>' +
@@ -288,7 +289,7 @@ function renderShelf() {
   } else if (query) {
     setHtmlIfChanged($('#my-books'), '<p class="muted">Sin coincidencias en tus libros.</p>')
   } else {
-    setHtmlIfChanged($('#my-books'), '<div class="empty"><h3>Tu biblioteca está vacía</h3><p>Importa un libro o audio, o empieza a escuchar el catálogo.</p><button class="button primary" data-action="import">' + icon('plus') + ' Importar archivo</button></div>')
+    setHtmlIfChanged($('#my-books'), '<div class="library-empty"><span class="library-empty-icon" aria-hidden="true">' + icon('openbook') + '</span><div><h3>Agrega tu primer libro</h3><p>PDF, EPUB o audio</p></div><button class="button primary" data-action="import">' + icon('plus') + ' Importar</button></div>')
   }
 
   $('#shelf-title').textContent = query ? 'Resultados en Clásicos' : 'Clásicos'
@@ -369,7 +370,7 @@ function shownPosition() {
   return speaking() ? current.position / part.text.length * part.duration : current.position
 }
 
-const mediaSession = navigator.mediaSession
+const mediaSession = audio.setBookSource ? null : navigator.mediaSession
 const usesSystemTransport = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 let mediaPart = null
@@ -399,14 +400,13 @@ function updateMediaSession() {
         })),
       }) : null
     }
-    // With no custom handlers, WebKit routes system commands directly to the audio element.
-    if (!usesSystemTransport) {
-      for (const [name, handler] of Object.entries(mediaActions)) {
-        try { mediaSession.setActionHandler(name, part ? handler : null) }
-        catch { /* The available lock-screen controls vary by browser. */ }
-      }
-      mediaSession.setPositionState?.()
+    // WebKit routes play and pause directly to the media element while the page is suspended.
+    for (const [name, handler] of Object.entries(mediaActions)) {
+      if (usesSystemTransport && (name === 'play' || name === 'pause' || name === 'stop')) continue
+      try { mediaSession.setActionHandler(name, part ? handler : null) }
+      catch { /* The available lock-screen controls vary by browser. */ }
     }
+    if (!usesSystemTransport) mediaSession.setPositionState?.()
   }
   if (usesSystemTransport) return
   mediaSession.playbackState = !part ? 'none' : isPlaying() ? 'playing' : 'paused'
@@ -533,32 +533,32 @@ async function minimizeReader(button) {
 function showReaderOptions() {
   if (!current || readerOptions.open) return
   $('#reader-sections').innerHTML = renderChapters(current.book, 'reader-section')
-  $('.reader-audio-note', readerOptions).hidden = !speaking()
+  $('#reader-audio-background').hidden = !speaking()
   narrationButton.hidden = true
-  preparationButton.hidden = true
   exportSectionButton.hidden = true
-  updatePreparationStatus()
+  preparationStatus.hidden = true
   for (const details of $$('details', readerOptions)) details.open = false
   readerOptions.showModal()
   if (textBook()) void showPreparedOption(current)
 }
 
 async function showPreparedOption(section) {
+  const { book, chapter } = section
+  const textLength = book.chapters[chapter].text.length
   try {
-    section.savedNarration ??= await loadPreparedNarration(section.book.id, section.chapter, section.book.chapters[section.chapter].text.length)
-  } catch {
-    return
-  }
-  if (current !== section || !readerOptions.open) return
-  if (section.savedNarration) {
-    $('span:last-child', narrationButton).textContent = translate(section.prepared ? 'Usar la voz del dispositivo' : 'Usar audio guardado')
-    narrationButton.hidden = false
-    preparationButton.hidden = true
-    exportSectionButton.hidden = false
-    return
-  }
-  const available = await localVoiceAvailable(narrationLanguage())
-  if (current === section && readerOptions.open) preparationButton.hidden = !available
+    section.savedNarration ??= section.importedNarration ?? await loadPreparedNarration(book.id, chapter, textLength)
+    // Keep recordings from the previous reading engine available as optional saved audio.
+    if (!section.savedNarration) {
+      const formerVoice = load('neural-voices', {})[narrationLanguage()]
+      if (typeof formerVoice === 'string' && formerVoice) {
+        section.savedNarration = await loadPreparedNarration(book.id + '::kokoro:' + formerVoice, chapter, textLength)
+      }
+    }
+  } catch { return }
+  if (current !== section || !readerOptions.open || !section.savedNarration) return
+  $('span:last-child', narrationButton).textContent = translate(section.prepared ? 'Usar la voz del dispositivo' : 'Usar audio guardado')
+  narrationButton.hidden = false
+  exportSectionButton.hidden = false
 }
 
 async function downloadReaderSection() {
@@ -579,59 +579,26 @@ async function downloadReaderSection() {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   } catch (error) {
-    updatePreparationStatus(translate(error.message || 'No se pudo descargar la sección.'))
+    preparationStatus.textContent = translate(error.message || 'No se pudo descargar la sección.')
+    preparationStatus.hidden = false
   } finally {
     exportSectionButton.disabled = false
   }
 }
 
-function updatePreparationStatus(message = '') {
-  preparationButton.disabled = !!preparation
-  const ownJob = preparation && preparation.section === current
-  const status = message || (ownJob ? translate('Preparando audio') + ' · ' + preparation.progress + '%' : '')
-  preparationStatus.textContent = status
-  preparationStatus.hidden = !status
-}
-
-async function prepareReaderNarration() {
-  if (!textBook() || preparation || preparationButton.hidden) return
-  const section = current
-  const text = activePart().text
-  const { id } = section.book
-  preparation = { section, progress: 0 }
-  updatePreparationStatus()
-  try {
-    const chunks = await prepareLocalVoice(text, progress => {
-      preparation.progress = progress
-      if (current === section) updatePreparationStatus()
-    })
-    const book = await pdfStorage('readonly', store => store.get(id))
-    if (book?.chapters[section.chapter]?.text !== text) return
-    await savePreparedAudio(id, section.chapter, chunks)
-    if (current === section && readerOptions.open) {
-      await showPreparedOption(section)
-      updatePreparationStatus(translate('Audio guardado. Puedes usarlo desde este menú.'))
-    } else {
-      notify(translate('Audio guardado. Abre el menú de Lectura para usarlo.'))
-    }
-  } catch {
-    const message = translate('No se pudo preparar el audio. Puedes volver a intentarlo.')
-    if (current === section && readerOptions.open) updatePreparationStatus(message)
-    else notify(message)
-  } finally {
-    preparation = undefined
-    preparationButton.disabled = false
-  }
+function activatePreparedNarration(track) {
+  current.prepared = track
+  current.ready = false
+  clearAudioSource()
+  if (track) setAudioSource(track.blob)
+  updatePlayer()
 }
 
 function switchReaderNarration() {
   if (!current?.savedNarration) return
   const keepPlaying = isPlaying() || lookupSpeech.narrationSuspended
   halt()
-  current.prepared = current.prepared ? null : current.savedNarration
-  current.ready = false
-  clearAudioSource()
-  if (current.prepared) setAudioSource(current.prepared.blob)
+  activatePreparedNarration(current.prepared ? null : current.savedNarration)
   readerOptions.close()
   if (keepPlaying) start()
   else updatePlayer()
@@ -688,9 +655,10 @@ function persist(force = false) {
 }
 
 function stopSpeech() {
+  const hadUtterance = !!utterance
   utterance = undefined
   speechPlaying = false
-  window.speechSynthesis?.cancel()
+  if (hadUtterance) window.speechSynthesis?.cancel()
 }
 
 function interruptNarration() {
@@ -723,6 +691,13 @@ function clearAudioSource() {
 }
 
 function setAudioSource(source) {
+  if (audio.setBookSource) {
+    const section = activePart()
+    const position = current.prepared ? current.prepared.toSeconds(current.position) : current.position
+    current.audioSource = audio.setBookSource(source, { title: current.book.title, section: section.title }, position)
+    audio.playbackRate = speed
+    return
+  }
   if (source instanceof Blob) {
     localAudioUrl = URL.createObjectURL(source)
     source = localAudioUrl
@@ -743,7 +718,7 @@ function openPart(book, index, position = 0, play = true) {
     setAudioSource(book.imported && book.file ? book.file : part.url)
   } else if (part.preparedAudio) {
     const { blob, cues } = part.preparedAudio
-    current.savedNarration = current.prepared = preparedNarration(blob, cues, part.text.length)
+    current.savedNarration = current.prepared = current.importedNarration = preparedNarration(blob, cues, part.text.length)
     setAudioSource(blob)
   }
   if (play) start()
@@ -778,14 +753,21 @@ function start() {
   }
   current.started = true
   playerError()
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' }
+  catch { /* Playback remains usable without an explicit audio session. */ }
   if (speaking()) startNarration()
   else {
     const request = current
-    if (audio.error) audio.load()
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback' }
-    catch { /* The media element remains usable without an explicit audio session. */ }
+    if (audio.error) {
+      if (audio.setBookSource) {
+        current.ready = false
+        audio.load()
+        current.audioSource = audio.currentSrc
+      } else audio.load()
+    }
     audio.play().catch(error => {
-      if (current === request && error.name !== 'AbortError') playerError('No se pudo reproducir el audio. Comprueba tu conexión e inténtalo de nuevo.')
+      if (current !== request || error.name === 'AbortError') return
+      playerError(translate(current.prepared ? 'El navegador no pudo reproducir la pista guardada.' : 'No se pudo reproducir el audio. Comprueba tu conexión e inténtalo de nuevo.'))
     })
   }
   persist(true)
@@ -934,7 +916,7 @@ const lookupSpeech = createLookupSpeech({
     if (current !== part) return
     if (useSpeech) {
       current.position = position
-      startSpeech()
+      startNarration()
     } else {
       if (audio.currentTime !== position) audio.currentTime = position
       audio.play().catch(error => {
@@ -992,6 +974,8 @@ function buildGoogleTranslateUrl(text, sourceLang) {
 }
 
 async function translateWithMyMemory(text, sourceLang, targetLang, signal) {
+  const key = `${sourceLang}:${targetLang}:${text}`
+  if (onlineTranslations.has(key)) return onlineTranslations.get(key)
   const url = new URL('https://api.mymemory.translated.net/get')
   url.search = new URLSearchParams({ q: text, langpair: sourceLang + '|' + targetLang })
   const response = await fetch(url, { signal, referrerPolicy: 'no-referrer' })
@@ -1001,7 +985,26 @@ async function translateWithMyMemory(text, sourceLang, targetLang, signal) {
   if (Number(result.responseStatus) !== 200 || result.quotaFinished || typeof translation !== 'string' || !translation.trim()) {
     throw new Error('No se pudo traducir en línea.')
   }
+  if (onlineTranslations.size >= 100) onlineTranslations.delete(onlineTranslations.keys().next().value)
+  onlineTranslations.set(key, translation)
   return translation
+}
+
+const onlineTranslations = new Map()
+
+async function runTranslation(translateText, timeoutMs) {
+  const controller = new AbortController()
+  activeInlineController = controller
+  const stopped = new Promise((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+  })
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await Promise.race([translateText(controller.signal), stopped])
+  } finally {
+    clearTimeout(timeout)
+    if (activeInlineController === controller) activeInlineController = null
+  }
 }
 
 function speakLookup(lookup, text, language) {
@@ -1018,11 +1021,13 @@ function speakTranslatedLookup(lookup) {
 }
 
 function commitLookup(lookup, wordCount) {
+  lookup.committed = true
   if (wordCount === 1) speakLookup(lookup, lookup.text, lookup.sourceLang)
   else {
     lookup.readTranslation = true
     speakTranslatedLookup(lookup)
   }
+  lookup.tryOnline?.()
 }
 
 function translationControl(tag, drawing, label) {
@@ -1077,7 +1082,7 @@ async function showInlineTranslation({ line, text, words, commit, alreadyRequest
   repeatTranslation.hidden = true
   const status = document.createElement('p')
   status.className = 'inline-translation-voice-status'
-  const lookup = { line, text, sourceLang, targetLang, status, translated: '', readTranslation: false }
+  const lookup = { line, text, sourceLang, targetLang, status, translated: '', readTranslation: false, committed: false }
   repeatOriginal.addEventListener('click', () => {
     lookup.readTranslation = false
     speakLookup(lookup, text, sourceLang)
@@ -1111,41 +1116,49 @@ async function showInlineTranslation({ line, text, words, commit, alreadyRequest
   const showFallback = message => {
     box.setAttribute('data-error', '')
     body.textContent = translate(message)
-    lookup.readTranslation = false
     const extLink = translationControl('a', 'external', 'Abrir en Google Translate')
     extLink.href = buildGoogleTranslateUrl(text, sourceLang)
     extLink.target = '_blank'
     extLink.rel = 'noopener noreferrer'
     translatedPair.append(extLink)
-    if (new TextEncoder().encode(text).byteLength > 500) return
+    if (new TextEncoder().encode(text).byteLength > 500) {
+      body.textContent = translate('Abre el fragmento en Google Translate.')
+      return
+    }
 
     const online = document.createElement('button')
     online.type = 'button'
     online.className = 'inline-translation-online'
     online.textContent = translate('Traducir con MyMemory')
     body.textContent = translate(message) + ' ' + translate('Se envía solo el texto seleccionado.')
+    if (!onlineTranslation.checked) body.textContent += ' ' + translate('Se guardará tu elección para las siguientes traducciones.')
     translatedPair.insertBefore(online, extLink)
-    online.addEventListener('click', async () => {
+    async function requestOnline() {
       if (request !== translationRequest || online.disabled) return
-      const controller = new AbortController()
-      activeInlineController = controller
-      const timeout = setTimeout(() => controller.abort(), 12_000)
       online.disabled = true
-      lookup.readTranslation = words.length > 1
       body.textContent = translate('Traduciendo…')
       try {
-        const result = await translateWithMyMemory(text, sourceLang, targetLang, controller.signal)
+        const result = await runTranslation(signal => translateWithMyMemory(text, sourceLang, targetLang, signal), 8000)
         if (request !== translationRequest) return
+        const hadFocus = document.activeElement === online
         online.remove()
+        lookup.tryOnline = undefined
         showResult(result)
+        if (hadFocus) repeatTranslation.focus({ preventScroll: true })
       } catch {
         if (request === translationRequest) body.textContent = translate('No se pudo traducir en línea. Puedes abrir Google Translate.')
       } finally {
-        clearTimeout(timeout)
-        if (activeInlineController === controller) activeInlineController = null
         online.disabled = false
       }
+    }
+    online.addEventListener('click', () => {
+      onlineTranslation.checked = true
+      save('online-translation', true)
+      lookup.readTranslation = words.length > 1
+      void requestOnline()
     })
+    lookup.tryOnline = () => { if (onlineTranslation.checked && lookup.committed) void requestOnline() }
+    lookup.tryOnline()
   }
 
   if (!globalThis.Translator) {
@@ -1153,33 +1166,36 @@ async function showInlineTranslation({ line, text, words, commit, alreadyRequest
     return
   }
 
-  const controller = new AbortController()
-  activeInlineController = controller
-  let translator
   try {
-    translator = await Translator.create({
-      sourceLanguage: sourceLang,
-      targetLanguage: targetLang,
-      signal: controller.signal,
-      monitor(m) {
-        m.addEventListener('downloadprogress', e => {
-          if (request !== translationRequest) return
-          const pct = e.total ? Math.round((e.loaded / e.total) * 100) : Math.round((e.loaded || 0) * 100)
-          body.textContent = translate('Descargando modelo de traducción…') + (pct > 0 ? ' ' + pct + '%' : '')
-        })
+    const result = await runTranslation(async signal => {
+      const pair = { sourceLanguage: sourceLang, targetLanguage: targetLang }
+      if (onlineTranslation.checked && typeof Translator.availability === 'function' && await Translator.availability(pair) !== 'available') {
+        throw new Error('El traductor local todavía no está disponible.')
       }
-    })
-    if (request !== translationRequest || controller.signal.aborted) return
-    body.textContent = translate('Traduciendo…')
-    const result = await translator.translate(text, { signal: controller.signal })
-    if (request !== translationRequest || controller.signal.aborted) return
+      signal.throwIfAborted()
+      const translator = await Translator.create({
+        ...pair, signal,
+        monitor(m) {
+          m.addEventListener('downloadprogress', e => {
+            if (signal.aborted || request !== translationRequest) return
+            const pct = e.total ? Math.round((e.loaded / e.total) * 100) : Math.round((e.loaded || 0) * 100)
+            body.textContent = translate('Descargando modelo de traducción…') + (pct > 0 ? ' ' + pct + '%' : '')
+          })
+        }
+      })
+      try {
+        signal.throwIfAborted()
+        body.textContent = translate('Traduciendo…')
+        return await translator.translate(text, { signal })
+      } finally {
+        translator.destroy?.()
+      }
+    }, 5000)
+    if (request !== translationRequest) return
+    if (typeof result !== 'string' || !result.trim()) throw new Error('El traductor local devolvió una respuesta vacía.')
     showResult(result)
   } catch {
-    if (request !== translationRequest || controller.signal.aborted) return
-    showFallback('No se pudo traducir en el dispositivo.')
-  } finally {
-    translator?.destroy?.()
-    if (activeInlineController === controller) activeInlineController = null
+    if (request === translationRequest) showFallback('No se pudo traducir en el dispositivo.')
   }
 }
 
@@ -1270,7 +1286,7 @@ audio.addEventListener('pause', () => { if (isCurrentAudio()) { persist(true); u
 audio.addEventListener('ratechange', () => { if (isCurrentAudio()) updateMediaSession() })
 audio.addEventListener('ended', () => { if (isCurrentAudio()) finishPart() })
 audio.addEventListener('error', () => {
-  if (isCurrentAudio() && current.started) playerError('No se pudo cargar este capítulo. Comprueba tu conexión o elige otro capítulo.')
+  if (isCurrentAudio() && current.started) playerError(translate(current.prepared ? 'El navegador no pudo reproducir la pista guardada.' : 'No se pudo cargar este capítulo. Comprueba tu conexión o elige otro capítulo.'))
 })
 seek.addEventListener('input', () => positionAt(Number(seek.value)))
 const speedInputs = [$('#speed'), $('#reader-speed')]
@@ -1292,12 +1308,14 @@ $('#app-language').addEventListener('change', event => {
   save('app-language-mode', event.target.value)
   setLanguage(interfaceLanguage())
 })
+onlineTranslation.addEventListener('change', () => save('online-translation', onlineTranslation.checked))
 window.addEventListener('languagechange', () => setLanguage(interfaceLanguage()))
 $('#voice-language').addEventListener('change', event => {
   voiceLanguage = event.target.value
   save('book-language-mode', voiceLanguage)
   if (speechPlaying) startNarration()
 })
+
 for (const language of ['es', 'en']) {
   $('#voice-' + language).addEventListener('change', event => {
     voiceChoices[language] = event.target.value
@@ -1572,7 +1590,6 @@ document.addEventListener('click', event => {
     case 'read-current': openReader(current?.book); break
     case 'minimize-reader': void minimizeReader(target); break
     case 'reader-options': showReaderOptions(); break
-    case 'reader-prepare': void prepareReaderNarration(); break
     case 'reader-export': void downloadReaderSection(); break
     case 'reader-narration': switchReaderNarration(); break
     case 'reader-section': selectReaderSection(Number(target.dataset.chapter)); break
@@ -1656,7 +1673,7 @@ document.addEventListener('visibilitychange', () => {
   expireSleepTimer()
   if (!speechPlaying) return
   const synth = window.speechSynthesis
-  if (synth.paused || (!synth.speaking && !synth.pending)) interruptNarration()
+  if (synth && (synth.paused || (!synth.speaking && !synth.pending))) interruptNarration()
 })
 
 function showInstallButtons() {
@@ -1690,7 +1707,7 @@ async function installNative() {
   showInstallButtons()
 }
 
-if ('serviceWorker' in navigator) {
+if (!audio.setBookSource && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Lumbre: instalación', error))
 }
 
